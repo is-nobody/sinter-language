@@ -148,7 +148,10 @@ add_executable(my_host main.c /path/to/sinter-language/source/utils/sinter_api.c
 
 target_include_directories(my_host PRIVATE
     /path/to/sinter-language/source/utils
-    /path/to/sinter-language/source/core
+    /path/to/sinter-language/source/tokenizer
+    /path/to/sinter-language/source/parser
+    /path/to/sinter-language/source/ast
+    /path/to/sinter-language/source/bytecode
     /path/to/sinter-language/source/compiler
     /path/to/sinter-language/source/libraries
 )

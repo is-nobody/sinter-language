@@ -1,4 +1,4 @@
-// source/core/parser.h
+// source/parser/parser.h
 // Implementation of Parser for Sinter language
 // https://github.com/is-nobody/sinter-language
 // MIT license

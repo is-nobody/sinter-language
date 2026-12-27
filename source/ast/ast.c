@@ -1,4 +1,4 @@
-// source/core/ast.c
+// source/ast/ast.c
 // Implementation of AST for Sinter language
 // https://github.com/is-nobody/sinter-language
 // MIT license

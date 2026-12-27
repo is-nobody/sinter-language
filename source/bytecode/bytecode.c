@@ -1,4 +1,4 @@
-// source/core/bytecode.c
+// source/bytecode/bytecode.c
 // Implementation of Bytecode for Sinter language
 // https://github.com/is-nobody/sinter-language
 // MIT license

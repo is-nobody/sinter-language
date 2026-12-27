@@ -81,7 +81,8 @@ if(SINTER_ASM_VM_AVAILABLE)
     add_executable(gen_vm_asm_offsets source/utils/gen_vm_asm_offsets.c)
     target_include_directories(gen_vm_asm_offsets PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR} source source/vm
-        source/core source/libraries source/utils source/jit source/compiler)
+        source/tokenizer source/parser source/ast source/bytecode
+        source/libraries source/utils source/jit source/compiler)
     target_compile_definitions(gen_vm_asm_offsets PRIVATE SINTER_JIT_ENABLED=1)
     set(SINTER_OFFSETS_INC "${CMAKE_CURRENT_BINARY_DIR}/vm_asm_offsets.inc")
     add_custom_command(OUTPUT "${SINTER_OFFSETS_INC}"

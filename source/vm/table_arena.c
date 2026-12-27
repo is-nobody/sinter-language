@@ -1,4 +1,4 @@
-// source/core/table_arena.c
+// source/vm/table_arena.c
 // Implementation of Table Arena for Sinter language
 // https://github.com/is-nobody/sinter-language
 // MIT license

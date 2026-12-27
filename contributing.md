@@ -65,7 +65,10 @@ Branch naming examples:
 |------------------------------------------|--------------------------|
 | [`main.c`](main.c)                       | Main entry point         |
 | [`source/`](source/)                     | Source code              |
-| [`source/core`](source/core/)            | Core components          |
+| [`source/tokenizer/`](source/tokenizer/) | Tokenizer                |
+| [`source/parser/`](source/parser/)       | Parser                   |
+| [`source/ast/`](source/ast/)             | AST                      |
+| [`source/bytecode/`](source/bytecode/)   | Bytecode                 |
 | [`source/libraries/`](source/libraries/) | Built-in libraries       |
 | [`source/tests/`](source/tests/)         | Test suite               |
 | [`resources/`](resources/)               | Resources of the project |

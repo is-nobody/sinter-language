@@ -1,4 +1,4 @@
-// source/core/array_arena.c
+// source/vm/array_arena.c
 // Implementation of Array Arena for Sinter language
 // https://github.com/is-nobody/sinter-language
 // MIT license

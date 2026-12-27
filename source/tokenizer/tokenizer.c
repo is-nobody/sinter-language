@@ -1,4 +1,4 @@
-// source/core/tokenizer.c
+// source/tokenizer/tokenizer.c
 // Implementation of Tokenizer for Sinter language
 // https://github.com/is-nobody/sinter-language
 // MIT license
