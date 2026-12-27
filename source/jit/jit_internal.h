@@ -89,6 +89,8 @@ typedef struct JitGprLoopPlan {
     int32_t step_imm;     // numeric-for literal step (0: none)
     int32_t bound_imm;    // immediate bound (condition imm kind)
     int16_t slope;        // condition walker's constant per-iteration stride (0: numeric-for)
+    uint8_t reassoc_q;    // counter-translate slot index, or BAD_IDX (reassociation)
+    uint8_t reassoc_t;    // accumulator slot index fed by the reassoc pattern
     uint8_t slots[JIT_GPR_MAX_SLOTS];   // bytecode slot ids, pocket order
     uint8_t live_in[JIT_GPR_MAX_SLOTS]; // 1: slot is loop live-in (gate-checked + seeded)
     JitGprLoopOp ops[JIT_GPR_MAX_OPS];  // body ops in pc order

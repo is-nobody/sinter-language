@@ -913,6 +913,13 @@ static bool jit_gpr_loop_gate(JitLoopInfo* info, uint64_t* regs,
                                       (__int128)k * p->step_imm;
             for (int j = 0; j < p->n_ops; j++) {                  // replay one iteration
                 const JitGprLoopOp* o = &p->ops[j];
+                if (o->op == 0xFF) continue;                      // dropped by reassociation: its
+                if (p->reassoc_q != JIT_GPR_BAD_IDX &&            // effect is replayed here so the
+                    o->op == 0xFE && o->a == p->reassoc_q) {      // series sees original values
+                    cur[p->reassoc_t] += cur[p->reassoc_q];       // t += q (original semantics)
+                    cur[p->reassoc_q] += 1;                      // q += 1 (dropped writer's step)
+                    continue;
+                }
                 __int128* vd = &cur[o->d];
                 __int128 va = (o->a != JIT_GPR_BAD_IDX) ? cur[o->a] : 0;
                 __int128 vb = (o->b != JIT_GPR_BAD_IDX) ? cur[o->b] : 0;

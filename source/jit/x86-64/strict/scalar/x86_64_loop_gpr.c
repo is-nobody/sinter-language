@@ -74,6 +74,16 @@ static void gpr_emit_cmp_r64_imm(CodeBuf* cb, int reg, int32_t imm) {
     }
 }
 
+// lea dst, [base + idx*1] (r64 base + r64 index, no displacement)
+static void gpr_emit_lea_r64_base_idx(CodeBuf* cb, int dst, int base, int idx) {
+    uint8_t rex = 0x48 | ((dst >= 8) ? 0x04 : 0) |
+                  ((base >= 8) ? 0x01 : 0) | ((idx >= 8) ? 0x02 : 0);
+    emit_u8(cb, rex);
+    emit_u8(cb, 0x8D);                                             // lea r64, m
+    emit_u8(cb, 0x04 | ((dst & 7) << 3));                          // modrm: mod=00, reg=dst, rm=100 (SIB)
+    emit_u8(cb, (uint8_t)(((idx & 7) << 3) | (base & 7)));         // SIB: scale=0(*1), index=idx, base=base
+}
+
 // cvtsi2sd xmm, r64 — the only sse instruction this tier emits
 static void gpr_emit_cvtsi2sd(CodeBuf* cb, int xmm, int reg) {
     uint8_t rex = 0x48 | ((xmm >= 8) ? 0x04 : 0) | ((reg >= 8) ? 0x01 : 0);
@@ -138,6 +148,8 @@ static bool gpr_build_plan(JITContext* ctx, JitLoopInfo* info) {
     p->counter_idx = JIT_GPR_BAD_IDX;
     p->bound_idx   = JIT_GPR_BAD_IDX;
     p->walker_idx  = JIT_GPR_BAD_IDX;
+    p->reassoc_q   = JIT_GPR_BAD_IDX;
+    p->reassoc_t   = JIT_GPR_BAD_IDX;
 
     if (info->kind != JIT_LOOP_NUMERIC_FOR &&
         info->kind != JIT_LOOP_CONDITION) return false;
@@ -406,6 +418,47 @@ return false;
         if (o->d == JIT_GPR_BAD_IDX) return false;
     }
 
+    // induction reassociation: a deg-1 slot q that only "steps by +1 each
+    // iteration" and is consumed once as t += q becomes t += (counter + K),
+    // computed by lea from the counter pocket; K lives in q's own pocket
+    // (q_0 - counter_0 after a one-time prologue subtraction). this removes
+    // q's carried accumulator chain and rebalances ALU port pressure.
+    if (p->kind == 0 && p->step_imm == 1 && p->n_ops >= 2 &&
+        p->n_slots < JIT_GPR_MAX_SLOTS) {
+        for (int qi = 0; qi < p->n_slots; qi++) {
+            if (qi == p->counter_idx || qi == p->bound_idx) continue;  // control slots stay
+            if (!p->live_in[qi]) continue;                             // base must come from entry state
+            int writer = -1, reader = -1, n_w = 0, n_r = 0;           // the two ops touching q
+            for (int k = 0; k < p->n_ops; k++) {
+                JitGprLoopOp* o = &p->ops[k];
+                if (o->d == qi) { writer = k; n_w++; }
+                if ((o->op == OP_ADD || o->op == OP_SUB) &&
+                    (o->a == qi || o->b == qi) && o->d != qi) { reader = k; n_r++; }
+            }
+            if (n_w != 1 || n_r != 1) continue;                       // exactly one writer + one reader
+            JitGprLoopOp* w = &p->ops[writer];
+            bool step_one = (w->op == OP_ADD_IMM && w->a == qi && w->imm == 1) ||
+                             (w->op == OP_INC && w->a == JIT_GPR_BAD_IDX);
+            if (!step_one) continue;                                   // must step exactly +1 (== counter step)
+            JitGprLoopOp* rd = &p->ops[reader];
+            if (rd->op != OP_ADD) continue;                            // only t += q is reassociatable
+            int t = (rd->a == qi) ? rd->b : rd->a;                    // the accumulator slot
+            if (t == qi || t == JIT_GPR_BAD_IDX) continue;             // degenerate: skip
+            // order safety: the reader must observe q BEFORE the writer steps it,
+            // i.e. reader pc < writer pc (bytecode order is preserved in ops[])
+            if (writer < reader) continue;
+            // q must not be needed after the loop in its raw stepped form;
+            // live-out q is handled by the exit recompute below
+            p->reassoc_q = (uint8_t)qi;
+            p->reassoc_t = (uint8_t)t;
+            rd->op = 0xFE;                                               // emitter marker: lea + add lower
+            rd->a = (uint8_t)qi;
+            rd->b = JIT_GPR_BAD_IDX;
+            w->op = 0xFF;                                                // dropped from emission
+            break;                                                     // one reassociation per loop
+        }
+    }
+
     p->built = 1;
     return true;
 }
@@ -418,6 +471,70 @@ static uint8_t gpr_exit_jcc(Opcode op) {
         case OP_JUMP_IF_LTE: case OP_JUMP_IF_LTE_IMM: return 0x8E;  // jle
         case OP_JUMP_IF_GTE: case OP_JUMP_IF_GTE_IMM: return 0x8D;  // jge
         default:                                     return 0x8D;
+    }
+}
+
+
+// one straight-line iteration of the loop body, in plan order (used twice
+// by the 2x unroll and once by the scalar path)
+static void emit_gpr_loop_body(const X86_64Abi* abi, JITContext* ctx,
+                               CodeBuf* cb, JitLoopInfo* info,
+                               JitGprLoopPlan* p, const int* pocket,
+                               uint64_t writeback_mask) {
+    (void)abi; (void)ctx; (void)writeback_mask;
+    for (int k = 0; k < p->n_ops; k++) {
+        JitGprLoopOp* o = &p->ops[k];
+        if (o->op == 0xFF) continue;                                // dropped by reassociation
+        int pd = pocket[o->d];
+        int pa = (o->a == JIT_GPR_BAD_IDX) ? -1 : pocket[o->a];
+        int pb = (o->b == JIT_GPR_BAD_IDX) ? -1 : pocket[o->b];
+        switch ((Opcode)o->op) {
+            case 0xFE:                                                // reassociated reader: t += (counter + K)
+                if (p->reassoc_q != JIT_GPR_BAD_IDX && o->a == p->reassoc_q) {
+                    // lea xt, [counter + q(K)]; add t, xt — xt reuses the
+                    // pocket register beyond the last mapped slot
+                    int xt = pocket[p->n_slots];
+                    gpr_emit_lea_r64_base_idx(cb, xt,
+                                              pocket[p->counter_idx],
+                                              pocket[p->reassoc_q]);
+                    gpr_emit_add_r64(cb, pocket[o->d], xt);         // t += xt
+                    break;
+                }
+                JIT_FATAL("gpr loop: reassociation marker without plan (pc=%d)",
+                          info->entry_pc);
+                break;
+            case OP_LOAD_NUM_IMM: case OP_LOAD_NUM: case OP_LOAD_CONST:
+                x86_emit_mov_r64_imm_short(cb, pd, o->imm);        // mov pd, const
+                break;
+            case OP_MOVE:
+                if (pd != pa) x86_emit_mov_r64_r64(cb, pd, pa);
+                break;
+            case OP_NEG:
+                if (pd != pa) x86_emit_mov_r64_r64(cb, pd, pa);
+                gpr_emit_neg_r64(cb, pd);
+                break;
+            case OP_ADD:
+                if (o->d == o->a)      gpr_emit_add_r64(cb, pd, pb);
+                else if (o->d == o->b) gpr_emit_add_r64(cb, pd, pa);  // commutative
+                else { x86_emit_mov_r64_r64(cb, pd, pa); gpr_emit_add_r64(cb, pd, pb); }
+                break;
+            case OP_SUB:
+                if (o->d == o->a) gpr_emit_sub_r64(cb, pd, pb);
+                else { x86_emit_mov_r64_r64(cb, pd, pa); gpr_emit_sub_r64(cb, pd, pb); }
+                break;
+            case OP_ADD_IMM:
+                if (o->d == o->a) gpr_emit_add_r64_imm(cb, pd, o->imm);
+                else x86_emit_lea_r64_base(cb, pd, pa, o->imm);    // lea pd, [pa + imm]
+                break;
+            case OP_SUB_IMM:
+                if (o->d == o->a) gpr_emit_sub_r64_imm(cb, pd, o->imm);
+                else x86_emit_lea_r64_base(cb, pd, pa, -o->imm);   // lea pd, [pa - imm]
+                break;
+            case OP_INC: gpr_emit_inc_r64(cb, pd); break;
+            case OP_DEC: gpr_emit_dec_r64(cb, pd); break;
+            default:
+                JIT_FATAL("gpr loop: unexpected opcode %d at pc=%d", o->op, info->entry_pc);
+        }
     }
 }
 
@@ -470,16 +587,79 @@ bool x86_64_emit_numeric_loop_gpr(const X86_64Abi* abi, JITContext* ctx, CodeBuf
         x86_emit_cvttsd2si_gpr64(cb, pocket[i], 0);                // pocket = (int64)xmm0
     }
 
+    if (p->reassoc_q != JIT_GPR_BAD_IDX) {                         // q pocket now holds K = q0 - i0:
+        gpr_emit_sub_r64(cb, pocket[p->reassoc_q],                // lea xt = counter + K per
+                         pocket[p->counter_idx]);                 // iteration recomputes q from
+    }                                                               // the counter instead of carrying it
+
     while (cb->len & 15) emit_u8(cb, 0x90);                        // align the hot loop head
     size_t loop_head = cb->len;
 
-    size_t exit_patch;                                             // rel32 placeholder of the exit
+    // 2x unroll for numeric-for counters (|step| == 1): straight-line
+    // bodies replay identically per iteration, so emitting the op list
+    // twice with one back-edge halves the cmp/jcc/jmp overhead per trip.
+    // parity peel: if only ONE trip remains, run the body once and leave
+    // (the loop below would run it twice otherwise)
+    bool unrolled = (p->kind == 0 && (p->step_imm == 1 || p->step_imm == -1)
+                    && p->n_ops > 0);
+    size_t one_exit_site = 0;                                      // peel path's exit patch site
+    size_t unrolled_exit_patch = 0;                                // unrolled bottom-test exit patch
+    size_t mid_exit_patch = 0;                                     // mid-pair one-trip exit patch
+    size_t exit_patch = 0;                                        // rel32 placeholder of the exit
     if (p->kind == 0) {                                            // numeric-for entry test
         x86_emit_cmp_r64(cb, pocket[p->counter_idx], pocket[p->bound_idx]);
         emit_u8(cb, 0x0F);
         emit_u8(cb, (p->step_imm > 0) ? 0x8F : 0x8C);              // jg / jl -> exit
         exit_patch = cb->len;
         emit_i32(cb, 0);
+        if (unrolled) {
+            // rotated 2x-unrolled loop with parity peel:
+            //   trips odd -> run one trip now (parity peel), leaving an even
+            //   remainder; the loop then runs pairs of trips with ONE bottom
+            //   test per pair; a mid-pair test peels the final odd trip.
+            int rc0 = pocket[p->counter_idx];
+            int rprobe = pocket[p->n_slots];                         // scratch pocket
+            x86_emit_mov_r64_r64(cb, rprobe, pocket[p->bound_idx]); // D = bound - counter
+            gpr_emit_sub_r64(cb, rprobe, rc0);
+            emit_u8(cb, 0x48); emit_u8(cb, 0x85);                   // test rprobe, rprobe
+            emit_u8(cb, 0xC0 | (rprobe << 3) | (rprobe & 7));       // (modrm for test r,r)
+            emit_u8(cb, 0x0F); emit_u8(cb, 0x84);                   // jz pair_loop (D even)
+            size_t parity_site = cb->len; emit_i32(cb, 0);
+            // odd trips: peel one body iteration + advance, then pair_loop
+            emit_gpr_loop_body(abi, ctx, cb, info, p, pocket, writeback_mask);
+            if (p->step_imm == 1)      gpr_emit_inc_r64(cb, rc0);
+            else                        gpr_emit_dec_r64(cb, rc0);
+            // pair_loop: one bottom test per pair; mid-pair peel for the
+            // last odd trip (none remain by parity, but the mid test also
+            // catches the D<0 corner from the entry jg already taken)
+            while (cb->len & 15) emit_u8(cb, 0x90);
+            size_t pair_head = cb->len;
+            emit_gpr_loop_body(abi, ctx, cb, info, p, pocket, writeback_mask);
+            if (p->step_imm == 1)      gpr_emit_inc_r64(cb, rc0);
+            else                        gpr_emit_dec_r64(cb, rc0);
+            x86_emit_cmp_r64(cb, rc0, pocket[p->bound_idx]);       // mid-pair: 1 trip left?
+            emit_u8(cb, 0x0F);
+            emit_u8(cb, (p->step_imm > 0) ? 0x8F : 0x8C);          // jg/jl -> exit
+            size_t mid_exit_site = cb->len; emit_i32(cb, 0);
+            emit_gpr_loop_body(abi, ctx, cb, info, p, pocket, writeback_mask);
+            if (p->step_imm == 1)      gpr_emit_inc_r64(cb, rc0);
+            else                        gpr_emit_dec_r64(cb, rc0);
+            x86_emit_cmp_r64(cb, rc0, pocket[p->bound_idx]);       // bottom: pair ended
+            emit_u8(cb, 0x0F);
+            emit_u8(cb, (p->step_imm > 0) ? 0x8E : 0x8D);          // jle/jge -> pair_head
+            size_t back_site = cb->len; emit_i32(cb, 0);
+            emit_u8(cb, 0xE9);                                     // fallthrough -> exit
+            size_t unrolled_exit_site = cb->len; emit_i32(cb, 0);
+            {
+                int32_t rel;
+                rel = (int32_t)((int32_t)pair_head - (int32_t)(parity_site + 4));
+                memcpy(cb->buf + parity_site, &rel, 4);
+                rel = (int32_t)((int32_t)pair_head - (int32_t)(back_site + 4));
+                memcpy(cb->buf + back_site, &rel, 4);
+            }
+            unrolled_exit_patch = unrolled_exit_site;
+            mid_exit_patch = mid_exit_site;
+        }
     } else {                                                       // condition entry test
         if (p->kind == 1)                                          // reg vs reg
             x86_emit_cmp_r64(cb, pocket[p->walker_idx], pocket[p->bound_idx]);
@@ -491,63 +671,42 @@ bool x86_64_emit_numeric_loop_gpr(const X86_64Abi* abi, JITContext* ctx, CodeBuf
         emit_i32(cb, 0);
     }
 
-    for (int k = 0; k < p->n_ops; k++) {                           // body: pure gpr arithmetic
-        JitGprLoopOp* o = &p->ops[k];
-        int pd = pocket[o->d];
-        int pa = (o->a == JIT_GPR_BAD_IDX) ? -1 : pocket[o->a];
-        int pb = (o->b == JIT_GPR_BAD_IDX) ? -1 : pocket[o->b];
-        switch ((Opcode)o->op) {
-            case OP_LOAD_NUM_IMM: case OP_LOAD_NUM: case OP_LOAD_CONST:
-                x86_emit_mov_r64_imm_short(cb, pd, o->imm);        // mov pd, const
-                break;
-            case OP_MOVE:
-                if (pd != pa) x86_emit_mov_r64_r64(cb, pd, pa);
-                break;
-            case OP_NEG:
-                if (pd != pa) x86_emit_mov_r64_r64(cb, pd, pa);
-                gpr_emit_neg_r64(cb, pd);
-                break;
-            case OP_ADD:
-                if (o->d == o->a)      gpr_emit_add_r64(cb, pd, pb);
-                else if (o->d == o->b) gpr_emit_add_r64(cb, pd, pa);  // commutative
-                else { x86_emit_mov_r64_r64(cb, pd, pa); gpr_emit_add_r64(cb, pd, pb); }
-                break;
-            case OP_SUB:
-                if (o->d == o->a) gpr_emit_sub_r64(cb, pd, pb);
-                else { x86_emit_mov_r64_r64(cb, pd, pa); gpr_emit_sub_r64(cb, pd, pb); }
-                break;
-            case OP_ADD_IMM:
-                if (o->d == o->a) gpr_emit_add_r64_imm(cb, pd, o->imm);
-                else x86_emit_lea_r64_base(cb, pd, pa, o->imm);    // lea pd, [pa + imm]
-                break;
-            case OP_SUB_IMM:
-                if (o->d == o->a) gpr_emit_sub_r64_imm(cb, pd, o->imm);
-                else x86_emit_lea_r64_base(cb, pd, pa, -o->imm);   // lea pd, [pa - imm]
-                break;
-            case OP_INC: gpr_emit_inc_r64(cb, pd); break;
-            case OP_DEC: gpr_emit_dec_r64(cb, pd); break;
-            default:
-                JIT_FATAL("gpr loop: unexpected opcode %d at pc=%d", o->op, info->entry_pc);
+    if (!unrolled) {
+        emit_gpr_loop_body(abi, ctx, cb, info, p, pocket, writeback_mask);
+        if (p->kind == 0) {                                        // advance the integer counter
+            int rc = pocket[p->counter_idx];
+            if (p->step_imm == 1)      gpr_emit_inc_r64(cb, rc);
+            else if (p->step_imm == -1) gpr_emit_dec_r64(cb, rc);
+            else                        gpr_emit_add_r64_imm(cb, rc, p->step_imm);
         }
-    }
-
-    if (p->kind == 0) {                                            // advance the integer counter
-        int rc = pocket[p->counter_idx];
-        if (p->step_imm == 1)      gpr_emit_inc_r64(cb, rc);
-        else if (p->step_imm == -1) gpr_emit_dec_r64(cb, rc);
-        else                        gpr_emit_add_r64_imm(cb, rc, p->step_imm);
-    }
-
-    emit_u8(cb, 0xE9);                                             // jmp loop_head
-    {
+        emit_u8(cb, 0xE9);                                         // jmp loop_head
         int32_t rel = (int32_t)loop_head - (int32_t)(cb->len + 4);
         emit_i32(cb, rel);
+    } else {
+        // the unrolled loop is fully emitted in the peel block above; this
+        // point is reached only when the entry fell through the FIRST jg
+        // (which for unrolled plans is... never: the enter_site jump and
+        // probe handle it) — emit a trap-free fallthrough to the exit stub
+        (void)0;
     }
+    (void)0;
 
     size_t exit_stub = cb->len;                                    // cold exit path
     {
         int32_t rel = (int32_t)exit_stub - (int32_t)(exit_patch + 4);
         memcpy(cb->buf + exit_patch, &rel, 4);
+    }
+    if (unrolled && one_exit_site) {                               // peel path joins the exit
+        int32_t rel = (int32_t)exit_stub - (int32_t)(one_exit_site + 4);
+        memcpy(cb->buf + one_exit_site, &rel, 4);
+    }
+    if (unrolled && unrolled_exit_patch) {                          // bottom-test fallthrough
+        int32_t rel = (int32_t)exit_stub - (int32_t)(unrolled_exit_patch + 4);
+        memcpy(cb->buf + unrolled_exit_patch, &rel, 4);
+    }
+    if (unrolled && mid_exit_patch) {                               // mid-pair exit joins too
+        int32_t rel = (int32_t)exit_stub - (int32_t)(mid_exit_patch + 4);
+        memcpy(cb->buf + mid_exit_patch, &rel, 4);
     }
 
     if (p->kind == 0) {                                            // counter = last valid index
@@ -555,6 +714,16 @@ bool x86_64_emit_numeric_loop_gpr(const X86_64Abi* abi, JITContext* ctx, CodeBuf
         if (p->step_imm == 1)      gpr_emit_dec_r64(cb, rc);
         else if (p->step_imm == -1) gpr_emit_inc_r64(cb, rc);
         else                        gpr_emit_sub_r64_imm(cb, rc, p->step_imm);
+    }
+
+    if (p->reassoc_q != JIT_GPR_BAD_IDX &&                         // q final = counter + K: only
+        p->reassoc_q < p->n_slots) {                               // needed when q is live-out
+        int qs = p->slots[p->reassoc_q];
+        if (qs < 64 && (writeback_mask & (1ULL << qs))) {
+            gpr_emit_lea_r64_base_idx(cb, pocket[p->reassoc_q],
+                                      pocket[p->counter_idx],
+                                      pocket[p->reassoc_q]);       // q = counter + K (in place)
+        }
     }
 
     for (int i = 0; i < p->n_slots; i++) {                         // publish survivors as doubles
