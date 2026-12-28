@@ -97,7 +97,7 @@ static int execute_embedded_bytecode(int argc, char** argv) {
     fseek(f, 0, SEEK_END);            // seek to end of file
     long file_size = ftell(f);        // get total file size
     
-    if (file_size < TRAILER_SIZE) {      // too small to contain embedded payload
+    if (file_size < (long)TRAILER_SIZE) {  // too small to contain embedded payload (also rejects ftell() == -1)
         fclose(f);
         return -1;
     }

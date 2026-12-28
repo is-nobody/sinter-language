@@ -196,6 +196,14 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     if(SINTER_IPO_OK)
         set_property(TARGET sinter PROPERTY
             INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+        # clang's default linker (GNU ld) does not resolve symbols from the
+        # LLVM-bitcode static libraries (sinter-ui) under thin LTO; lld does
+        if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+            find_program(SINTER_LLD ld.lld)
+            if(SINTER_LLD)
+                target_link_options(sinter PRIVATE "$<$<CONFIG:Release>:-fuse-ld=lld>")
+            endif()
+        endif()
     else()
         message(WARNING "IPO/LTO not supported: ${SINTER_IPO_ERR}")
     endif()

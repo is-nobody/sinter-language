@@ -777,7 +777,7 @@ static void func_emit_builtin_call(X86FuncEmitState* st) {
     patch_jump_here(cb, done_at);                                    // .done: both paths meet
     patch_jump_here(cb, done2_at);
 
-reload_dest:                                                          // result now lives in frame[d]
+reload_dest:;                                                        // result now lives in frame[d]
     int xd = x86_cache_alloc_excl(st->cache, cb, -1, -1);
     if (xd >= 0) {
         x86_emit_movsd_load(cb, xd, x86_slot_disp(st->d));           // xmm<xd> = frame[d]

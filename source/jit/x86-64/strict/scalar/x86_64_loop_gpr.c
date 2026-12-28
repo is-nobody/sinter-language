@@ -488,7 +488,7 @@ static void emit_gpr_loop_body(const X86_64Abi* abi, JITContext* ctx,
         int pd = pocket[o->d];
         int pa = (o->a == JIT_GPR_BAD_IDX) ? -1 : pocket[o->a];
         int pb = (o->b == JIT_GPR_BAD_IDX) ? -1 : pocket[o->b];
-        switch ((Opcode)o->op) {
+        switch (o->op) {
             case 0xFE:                                                // reassociated reader: t += (counter + K)
                 if (p->reassoc_q != JIT_GPR_BAD_IDX && o->a == p->reassoc_q) {
                     // lea xt, [counter + q(K)]; add t, xt — xt reuses the
