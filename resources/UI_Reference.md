@@ -389,6 +389,7 @@ A multi-line text field. Enter inserts a new line.
 | `rows`   | Visible rows, clamped to 2–20 |
 | `gutter` | `true` shows line numbers |
 | `bare`   | `true` removes the border |
+| `language` | `"sinter"`, `"c"`, `"cpp"` or `"bash"` colors the text with syntax highlighting |
 
 It works like `ui.input`: `change` events carry the whole text. This one is a small editor with line numbers:
 
