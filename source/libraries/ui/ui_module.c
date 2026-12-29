@@ -606,6 +606,16 @@ static Value ctor_context_menu(VM* vm, int argc, Value* argv) {
     return MAKE_NONE();
 }
 
+// builtin: ui.set_zoom(percent) — page zoom; 25 to 250 applies, any other value resets to 100
+Value ui_impl_set_zoom(VM* vm, int argc, Value* argv) {
+    struct UiContext* ctx = ui_ensure(vm);
+    if (!ctx) return MAKE_NONE();
+    double pct = (argc >= 1 && IS_NUMBER(argv[0])) ? AS_NUMBER(argv[0]) : 100.0;
+    if (!(pct >= 25.0 && pct <= 250.0)) pct = 100.0;   // out of range or not a number
+    sinter_ui_set_zoom((SinterUIContext*)ctx, pct);
+    return MAKE_NONE();
+}
+
 // dispatches ui.* builtin calls from the vm into the sinter ui library
 bool ui_call_builtin(VM* vm, const char* name, int arg_count, Value* args, Value* result) {
     int argc = arg_count;
@@ -623,6 +633,7 @@ bool ui_call_builtin(VM* vm, const char* name, int arg_count, Value* args, Value
     if (strcmp(name, "ui.open_folder") == 0)   { *result = ui_impl_open_folder(vm, argc, argv); return true; }
     if (strcmp(name, "ui.save_as") == 0)       { *result = ui_impl_save_as(vm, argc, argv); return true; }
     if (strcmp(name, "ui.fullscreen") == 0)    { *result = ui_impl_fullscreen(vm, argc, argv); return true; }
+    if (strcmp(name, "ui.set_zoom") == 0)      { *result = ui_impl_set_zoom(vm, argc, argv); return true; }
     if (strcmp(name, "ui.dialog") == 0)        { *result = ctor_dialog(vm, argc, argv); return true; }
     if (strcmp(name, "ui.notification") == 0)  { *result = ctor_notification(vm, argc, argv); return true; }
     if (strcmp(name, "ui.menubar") == 0)       { *result = ctor_menubar(vm, argc, argv); return true; }

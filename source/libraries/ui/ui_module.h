@@ -45,6 +45,9 @@ Value ui_impl_save_as(VM* vm, int argc, Value* argv);
 // toggle or set the window's fullscreen state
 Value ui_impl_fullscreen(VM* vm, int argc, Value* argv);
 
+// set the page zoom in percent (25 to 250; anything else resets to 100)
+Value ui_impl_set_zoom(VM* vm, int argc, Value* argv);
+
 // release every ui-owned allocation
 void  ui_context_destroy(struct UiContext* ctx);
 

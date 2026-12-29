@@ -113,6 +113,7 @@ static const BuiltinSig BUILTINS[] = {
     {"ui.init",             0, 1, TYPE_ANY},      {"ui.shutdown",         0, 0, TYPE_ANY},
     {"ui.set_title",        1, 1, TYPE_STRING},   {"ui.window_size",      0, 0, TYPE_ANY},
     {"ui.fullscreen",       0, 1, TYPE_ANY},
+    {"ui.set_zoom",         1, 1, TYPE_ANY},
     // render loop / event pump
     {"ui.render",           1, 1, TYPE_ANY},      {"ui.next_event",       0, 0, TYPE_ANY},
     {"ui.run",              1, 1, TYPE_FUNCTION},
