@@ -9,6 +9,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+// receives one reported error as structured data instead of printed text
+// line is 1-based, col is 1-based, len is in characters
+typedef void (*ErrorSink)(void* context, const char* filename, int line, int col,
+                          int len, const char* type, const char* message);
+
+// routes every reported error to the sink; pass null to restore printing
+void errors_set_sink(ErrorSink sink, void* context);
+
 // prints a formatted error message with source line highlighting and an underline
 void print_error_with_context(const char* filename, const char* source, 
                               int line, int col, int len, 

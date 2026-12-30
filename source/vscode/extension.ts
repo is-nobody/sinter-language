@@ -3,7 +3,9 @@
 // https://github.com/is-nobody/sinter-language
 // MIT license
 
+import * as path from 'path';
 import * as vscode from 'vscode';  // `npx @vscode/vsce package` for build .vsix
+import { LanguageClient, LanguageClientOptions, ServerOptions, TransportKind } from 'vscode-languageclient/node';
 
 // documentation strings for standard library modules
 const libDocs: Record<string, string> = {
@@ -24,6 +26,9 @@ const libDocs: Record<string, string> = {
     'network': 'Network library: HTTP requests, DNS lookup, ping, file transfer and URL encoding.',
     'ui': 'UI library.'
 };
+
+// language server client, started on activation and stopped on deactivation
+let client: LanguageClient | undefined;
 
 // extension activation entry point
 export function activate(context: vscode.ExtensionContext): void {
@@ -274,7 +279,22 @@ export function activate(context: vscode.ExtensionContext): void {
         }
     });
 
+    // language server: tokenizer and parser errors in the Problems panel
+    const serverModule = context.asAbsolutePath(path.join('server', 'server.js'));  // compiled server entry
+    const serverOptions: ServerOptions = {
+        run: { module: serverModule, transport: TransportKind.ipc },
+        debug: { module: serverModule, transport: TransportKind.ipc, options: { execArgv: ['--nolazy', '--inspect=6009'] } },
+    };
+    const clientOptions: LanguageClientOptions = {
+        documentSelector: [{ scheme: 'file', language: 'sinter' }],   // only sinter files on disk
+    };
+    client = new LanguageClient('sinterLanguageServer', 'Sinter Language Server', serverOptions, clientOptions);
+    void client.start();
+
     context.subscriptions.push(runFile, hover, completion, symbols);  // register all providers
 }
 
-export function deactivate(): void {}                    // extension deactivation (no cleanup needed)
+// extension deactivation: stop the language server
+export function deactivate(): Thenable<void> | undefined {
+    return client ? client.stop() : undefined;
+}

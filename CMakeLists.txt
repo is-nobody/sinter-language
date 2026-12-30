@@ -63,6 +63,8 @@ file(GLOB_RECURSE SINTER_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/source/*.c")
 # Exclude gen_vm_asm_offsets.c as it's built as a separate executable
 list(FILTER SINTER_SOURCES EXCLUDE REGEX "gen_vm_asm_offsets\\.c$")
+# the language server checker is compiled to wasm by source/lsp/build_wasm.sh instead
+list(FILTER SINTER_SOURCES EXCLUDE REGEX "/source/lsp/")
 list(APPEND SINTER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.c")
 
 # pure-asm vm dispatcher (vm_asm_x86-64.S)

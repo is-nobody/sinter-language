@@ -4,6 +4,7 @@
 // MIT license
 
 #include "parser_internal.h"
+#include "source_file.h"
 
 // parses an import statement with module file loading and optional alias
 ASTNode* parse_import_statement(Parser* parser) {
@@ -223,22 +224,14 @@ ASTNode* parse_import_statement(Parser* parser) {
         return import_node;                          // placeholder; body already emitted elsewhere
     }
 
-    FILE* f = fopen(full_path, "rb");               // try to open file
-    if (!f) {
+    char* source = source_file_read(full_path, NULL);  // read through the platform file source
+    if (!source) {
         parser_error_at(parser, first->line, first->column, (int)utf8_char_len(module_path),
                         "Module '%s' not found (expected '%s')", dot_name, full_path);  // error
         free(module_path);
         free(dot_name);
         return import_node;
     }
-    fseek(f, 0, SEEK_END);                         // seek to end
-    long size = ftell(f);                           // get file size
-    fseek(f, 0, SEEK_SET);                         // seek to start
-    char* source = (char*)malloc(size + 1);         // allocate buffer
-    size_t bytes_read = fread(source, 1, size, f);  // read file
-    (void)bytes_read;
-    source[size] = '\0';                            // null terminate
-    fclose(f);
 
     Tokenizer* mod_tok = tokenizer_create(source, full_path);  // tokenize module
     int mod_count;

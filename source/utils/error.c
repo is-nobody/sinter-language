@@ -70,6 +70,15 @@ static void error_emitf(const char* format, ...) {
     error_emit(buf, (size_t)n);                   // emit the formatted text
 }
 
+// structured error receiver, used by the language server; null means print
+static ErrorSink error_sink = NULL;                // receiver for reported errors
+static void* error_sink_context = NULL;            // opaque pointer handed back to the sink
+
+void errors_set_sink(ErrorSink sink, void* context) {
+    error_sink = sink;                             // store the receiver, null disables it
+    error_sink_context = context;                  // store its context pointer
+}
+
 void errors_begin_capture(void) {
     capture_active = true;                        // start routing to the buffer
     capture_len = 0;                              // discard previous content
@@ -94,6 +103,11 @@ void errors_end_capture(bool replay) {
 void print_error_with_context(const char* filename, const char* source, 
                               int line, int col, int len, 
                               const char* type, const char* message) {
+    if (error_sink) {                                     // structured receiver installed
+        error_sink(error_sink_context, filename, line, col, len, type, message);
+        return;                                           // skip printing and line lookup
+    }
+
     #ifdef _WIN32
     ensure_vt_support();                                  // enable colors on windows
     #endif

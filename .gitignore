@@ -14,3 +14,7 @@ build/
 node_modules/
 source/vscode/package-lock.json
 source/vscode/extension.js
+
+# vscode language server build output
+source/vscode/server/*.js
+source/vscode/server/sinter_check.wasm

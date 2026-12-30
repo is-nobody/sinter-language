@@ -221,8 +221,11 @@ typedef struct {
                                  // instead of an imul on the call hot path
 } FunctionInfo;
 
-// the asm kernel's FN_SIZE constant must track this padding
+// the asm kernel's FN_SIZE constant must track this padding; only the asm vm reads
+// records at that stride, and 32-bit targets (such as wasm32) do not pad to 64 bytes
+#if defined(SINTER_ASM_VM) && SINTER_ASM_VM
 _Static_assert(sizeof(FunctionInfo) == 64, "asm vm FN_SIZE expects 64-byte records");
+#endif
 
 // hash table entry for fast string interning lookup
 typedef struct StringHashEntry {

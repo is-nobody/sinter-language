@@ -26,6 +26,16 @@ Smart suggestions for:
 - **16 Standard Libraries**: `os`, `sys`, `math`, `string`, `table`, `random`, `json`, `xml`, `csv`, `base`, `regex`, `crypto`, `zip`, `datetime`, `network`, `ui`.
 - **Library Functions**: Auto-complete for hundreds of functions like `os.read()`, `sys.platform`, `random.integer()`, `json.encode()`, etc.
 
+### Problems Panel
+Syntax and semantic errors are reported in the **Problems** panel while you type. The checks use the real Sinter tokenizer and parser, compiled to WebAssembly, so the errors match what the `sinter` command reports.
+
+- Syntax errors, such as `x = = 3`.
+- Undefined variables and functions, unknown library functions, and wrong argument counts.
+- Misplaced `return`, `break`, and `continue`.
+- Indentation and string escape errors.
+
+Building the language server needs `clang` with the `wasm32-wasi` target and `wasi-libc` (see `source/lsp/build_wasm.sh`). Run `npm run build:wasm` in this folder before packaging.
+
 ### Run Code
 Execute your current Sinter file directly from VS Code:
 
