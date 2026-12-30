@@ -172,6 +172,14 @@ static void skip_comment(Tokenizer* tokenizer) {
     }
 }
 
+// returns the value of a hex digit (0-15), or -1 if the character is not a hex digit
+static int hex_digit_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';        // decimal digit
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;   // lowercase hex digit
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;   // uppercase hex digit
+    return -1;                                       // not a hex digit
+}
+
 // reads a quoted string literal with escape sequence handling and interpolation awareness
 static char* read_string(Tokenizer* tokenizer) {
     char quote_char = peek(tokenizer, 0);                // get the opening quote character (' or ")
@@ -256,6 +264,32 @@ static char* read_string(Tokenizer* tokenizer) {
                     char_to_add = (char)strtol(octal, NULL, 8); // convert octal string to character
                     extra_chars = len - 1;                   // extra characters to consume (0, 1, or 2)
                     break;                                   // end octal escape handling
+                }
+                case 'x': {                                      // hex escape \xHH (exactly two hex digits)
+                    int hi = hex_digit_value(peek(tokenizer, 1));  // first hex digit after 'x'
+                    int lo = hex_digit_value(peek(tokenizer, 2));  // second hex digit after 'x'
+                    if (hi < 0 || lo < 0) {                      // malformed: report and skip the 'x'
+                        tokenizer_error(tokenizer, 1, "Invalid hex escape: '\\x' must be followed by two hex digits");
+                        advance(tokenizer);                      // consume 'x' to continue tokenizing
+                        continue;                                // continue reading string (error recovery)
+                    }
+                    char_to_add = (char)(hi * 16 + lo);          // combine digits into a byte value
+                    extra_chars = 2;                             // consume both hex digits after 'x'
+                    if (char_to_add == '{' || char_to_add == '}') {  // keep braces literal, like \{ and \}
+                        if (buf_pos + 2 >= buf_size) {           // ensure space for backslash and brace
+                            int new_size = buf_size * 2;         // double buffer capacity
+                            char* new_buffer = (char*)realloc(buffer, new_size);
+                            if (!new_buffer) {                   // OOM: report and abort
+                                tokenizer_error(tokenizer, 1, "Out of memory while reading string");
+                                free(buffer);
+                                return NULL;
+                            }
+                            buffer = new_buffer;                 // commit new buffer
+                            buf_size = new_size;                 // publish new size
+                        }
+                        buffer[buf_pos++] = '\\';               // emit escaped form so the parser sees a literal brace
+                    }
+                    break;                                       // end hex escape handling
                 }
                 default: is_known = 0; break;                // unknown escape sequence
             }

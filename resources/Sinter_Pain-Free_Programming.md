@@ -705,8 +705,9 @@ Sinter also supports a few additional escape sequences for less common situation
 | `\{`   | Literal curly brace                             |
 | `\}`   | Literal curly brace                             |
 | `\0`   | Character code in octal notation                |
+| `\xHH` | Character code in hexadecimal (two digits)      |
 
-The octal notation is a more advanced feature — it lets you insert any character by its numeric code. Most beginners won't need it, but it's good to know it exists.
+The octal and hexadecimal notations are more advanced features — they let you insert any character by its numeric code. \NNN takes up to three octal digits, and \xHH takes exactly two hexadecimal digits. Most beginners won't need them, but it's good to know they exist.
 
 The escape sequences for curly braces — `\{` and `\}` — are special. Curly braces have a special meaning in Sinter strings, which we'll cover in just a moment. If you need literal curly braces in your text, those escapes are how you get them.
 

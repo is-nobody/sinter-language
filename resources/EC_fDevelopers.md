@@ -350,6 +350,17 @@ esc  = "\033"      // escape character
 null = "\0"        // null character
 ```
 
+#### Hex Escape — `\xHH`
+You can write any character by its hexadecimal code using exactly two hex digits (0–9, a–f, A–F) after `\x`.
+
+```sinter
+letter = "\x41"   // 'A'
+esc    = "\x1b"  // escape character
+brace  = "\x7b"  // literal '{', not interpolation
+```
+
+A `\x` that is not followed by two hex digits is an error.
+
 #### Escaping the Backslash Itself
 Backslash itself is a special character, so if you actually want a backslash in your string — like in a file path — you have to escape it too. Double them up:
 

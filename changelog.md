@@ -23,7 +23,7 @@
 ## Syntax
 - Full UTF-8: variable names, strings, errors
 - Single- and double-quoted strings with escapes
-- Escape sequences: `\n`, `\t`, `\r`, `\"`, `\'`, `\\`, `\{`, `\}`, `\NNN` (octal)
+- Escape sequences: `\n`, `\t`, `\r`, `\"`, `\'`, `\\`, `\{`, `\}`, `\NNN` (octal), `xHH` (hex)
 - Multiline strings preserving source indentation
 - String interpolation: `"Hello {name}"`
 - Interpolation supports expressions: `"Total: {count * 2}"`
