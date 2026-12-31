@@ -2308,7 +2308,7 @@ asm_kernel_done:
 .Lop_pop_table_iter:
     movl   VM_table_iter_depth(%r14), %eax
     testl  %eax, %eax
-    jns    1f
+    js     1f
     subl   $1, %eax
     movl   %eax, VM_table_iter_depth(%r14)
 1:  NEXTI

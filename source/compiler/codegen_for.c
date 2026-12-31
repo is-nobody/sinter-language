@@ -831,6 +831,7 @@ void codegen_for_statement(CodeGenerator* cg, ASTNode* node) {
             cg->for_scope_depth++;                                                  // enter for-scope
 
             LocalNumSnap table_entry = snap_numbers(cg);                           // snapshot before body
+            cg->loop_stack.is_table_iter = true;                                    // break must pop the table iterator
             int table_reg = codegen_expression(cg, node->for_stmt.start);          // evaluate table
             int var_reg = add_local(cg, node->for_stmt.var_name);                  // add loop variable
             int key_reg = -1;                                                       // "for k, v in table": key register
