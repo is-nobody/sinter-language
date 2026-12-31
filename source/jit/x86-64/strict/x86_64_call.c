@@ -336,6 +336,10 @@ static void func_emit_call_1(X86FuncEmitState* st) {
         if (g >= 0) x86_emit_movq_xmm_gpr(cb, 0, x86_gpr_pocket_regs[g]);
         else        x86_emit_movsd_load(cb, 0, x86_slot_disp(st->b));
     }
+    // the dst release below calls into c and the arg is then re-read from the frame,
+    // but the spill above skips it when it is dead after this call
+    if ((st->basic_mode || st->needs_cleanup) && !x86_slot_proved_nonref(st, st->d))
+        x86_emit_movsd_store(cb, 0, x86_slot_disp(st->b));
     x86_cache_clear(cache);                                          // xmm regs clobbered by callee
     if (!st->is_pure)                                                // strict: args are proven plain
         x86_emit_movq_rax_xmm(cb, 0);                               // rax = raw arg bits
@@ -418,6 +422,11 @@ static void func_emit_call_2(X86FuncEmitState* st) {
         else        x86_emit_movsd_load(cb, 1, x86_slot_disp(st->b + 1));
     }
     x86_emit_sse66_rr(cb, 0x28, 0, XMM_SCRATCH);                     // arg0 from scratch to xmm0
+    // same as in call_1: both args must be in the frame if the dst release runs
+    if ((st->basic_mode || st->needs_cleanup) && !x86_slot_proved_nonref(st, st->d)) {
+        x86_emit_movsd_store(cb, 0, x86_slot_disp(st->b));
+        x86_emit_movsd_store(cb, 1, x86_slot_disp(st->b + 1));
+    }
     x86_cache_clear(cache);                                          // xmm regs clobbered
 
     if (call_targets_strict(st, st->a)) {                            // strict callee wants plain doubles
