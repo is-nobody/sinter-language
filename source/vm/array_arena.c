@@ -108,7 +108,9 @@ static uint8_t* arena_slab_new(void) {
         munmap(raw, (size_t)((uintptr_t)start - (uintptr_t)raw));
     uintptr_t end = start + a;
     munmap((void*)end, (size_t)((uintptr_t)(raw + a * 2) - end));
+#if defined(__linux__)
     madvise((void*)start, a, MADV_HUGEPAGE);  // one fault per 2 MiB, not 512
+#endif
     return (uint8_t*)start;
 #endif
 }
