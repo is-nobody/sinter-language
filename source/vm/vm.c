@@ -19,12 +19,14 @@
 // union for reinterpret double bits as uint64
 typedef union { uint64_t u; double d; } du64;
 
-#if SINTER_ASM_VM
+#if SINTER_ASM_VM_X86_64
 // the asm vm entry point
 Instruction* vm_asm_x86_64_run(VM* vm, Instruction* ip);
 #endif
 
-// the c interpreter loop itself, shared by both builds
+// the c interpreter loop itself, shared by all builds. on aarch64 asm-vm
+// builds the arithmetic opcode slots of its dispatch table are rerouted to
+// the asm kernel (see VM_ASM_BURST_LABEL inside)
 static bool vm_c_loop(VM* vm, BytecodeChunk* chunk, Instruction* start_ip);
 
 // fast unsigned itoa, no null terminator, returns digits written
@@ -199,7 +201,7 @@ bool vm_execute(VM* vm, BytecodeChunk* chunk) {
     
     register Instruction* ip = top_level ? vm->code : &vm->code[vm->current_task->saved_ip];  // resume point or entry
     VM* prev_tls_vm = vm_tls_swap(vm);     // scope the tls tracker to this vm for the duration of the run
-#if SINTER_ASM_VM
+#if SINTER_ASM_VM_X86_64
     // pure-asm vm with c-interpreter fallback
     while (vm->running) {
         Instruction* parked = vm_asm_x86_64_run(vm, ip);
@@ -261,7 +263,11 @@ bool vm_execute(VM* vm, BytecodeChunk* chunk) {
         return !vm->had_error;                      // report success of the run
 }
 
-// the plain c interpreter: the classic computed-goto dispatch loop
+// the plain c interpreter: the classic computed-goto dispatch loop. on
+// aarch64 asm-vm builds the arithmetic slots (OP_ADD..OP_DEC) of its
+// dispatch table are rerouted to the asm kernel, which consumes the whole
+// run of consecutive math opcodes natively and parks at the first
+// non-arithmetic instruction; everything else runs here at c speed
 static bool vm_c_loop(VM* vm, BytecodeChunk* chunk, Instruction* start_ip) {
 
     static void* dispatch_table[] = {
@@ -411,6 +417,19 @@ static bool vm_c_loop(VM* vm, BytecodeChunk* chunk, Instruction* start_ip) {
     register int* frame_cap = vm->frame_capacity;  // cached frame capacity array (stable per context)
     register int* frame_off = vm->frame_offset;    // cached frame offset array (may be rebuilt on growth)
     __builtin_prefetch(ip + 1, 0, 1);      // hint cpu to prefetch next instruction
+
+#if SINTER_ASM_VM_ARM64
+    // reroute the arithmetic slots to the asm kernel: same dispatch-table
+    // surgery pattern as vm_asm_set_jit_gates. the stores are idempotent,
+    // so nested vm_c_loop runs (a builtin that re-enters the vm) keep a
+    // consistent table. the kernel cannot change the frame or grow the
+    // register pool (calls do that, and they stay here), so the cached
+    // regs/frame pointers stay valid across every burst
+    for (int i = OP_ADD; i <= OP_DEC; i++) {
+        dispatch_table[i] = &&VM_ASM_BURST_LABEL;
+    }
+#endif
+
     goto *dispatch_table[ip->opcode];      // jump to first opcode handler
 
 
@@ -2560,6 +2579,18 @@ static bool vm_c_loop(VM* vm, BytecodeChunk* chunk, Instruction* start_ip) {
         
         ip++; goto *dispatch_table[ip->opcode];  // advance to next instruction
     }
+
+#if SINTER_ASM_VM_ARM64
+    VM_ASM_BURST_LABEL: {
+        // the dispatch landed on an arithmetic opcode: run the whole
+        // consecutive math run in the pure-asm kernel. the kernel parks at
+        // the first non-arithmetic instruction and hands its ip back; the
+        // loop state (regs / frame pointers / iterator depth) is untouched
+        // by arithmetic, so dispatch just continues from there
+        ip = vm_asm_aarch64_run(vm, ip);
+        goto *dispatch_table[ip->opcode];
+    }
+#endif
 
     OP_HALT_LABEL:
         vm->running = false;                          // stop this interpreter pass

@@ -43,7 +43,7 @@ string(TOLOWER "${SINTER_PROC_NAME}" SINTER_PROC_LOWER)
 if(SINTER_PROC_LOWER MATCHES "^(x86_64|amd64)")
     set(SINTER_HOST_ARCH "x86-64")
 elseif(SINTER_PROC_LOWER MATCHES "^(aarch64|arm64)")
-    set(SINTER_HOST_ARCH "aarch64")
+    set(SINTER_HOST_ARCH "arm64")
 else()
     set(SINTER_HOST_ARCH "${SINTER_PROC_LOWER}")
 endif()
@@ -67,11 +67,10 @@ list(FILTER SINTER_SOURCES EXCLUDE REGEX "gen_vm_asm_offsets\\.c$")
 list(FILTER SINTER_SOURCES EXCLUDE REGEX "/source/lsp/")
 list(APPEND SINTER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/main.c")
 
-# pure-asm vm dispatcher (vm_asm_x86-64.S)
-# only on native x86-64 builds; everything else falls back to C VM
-option(SINTER_ASM_VM "Use the pure-asm x86-64 VM dispatcher" ON)
+# pure-asm vm dispatchers (vm_asm_x86-64.S / vm_asm_arm64.S)
+option(SINTER_ASM_VM "Use the pure-asm VM dispatcher" ON)
 if(SINTER_ASM_VM AND NOT CMAKE_CROSSCOMPILING AND
-   SINTER_HOST_ARCH STREQUAL "x86-64")
+   SINTER_HOST_ARCH MATCHES "^(x86-64|aarch64)$")
     set(SINTER_ASM_VM_AVAILABLE TRUE)
 else()
     set(SINTER_ASM_VM_AVAILABLE FALSE)
@@ -92,26 +91,35 @@ if(SINTER_ASM_VM_AVAILABLE)
         DEPENDS gen_vm_asm_offsets
         COMMENT "Generating asm VM struct offsets"
         VERBATIM)
-    # the .S #includes "vm_asm_offsets.inc" next to itself
+    # the .S #includes "vm_asm_offsets.inc" next to itself; the values are
+    # host-specific (struct layout tracks the C ABI), so the file is
+    # regenerated whenever the kernel arch changes
     add_custom_target(vm_asm_offsets_sync ALL
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${SINTER_OFFSETS_INC}"
             "${CMAKE_CURRENT_SOURCE_DIR}/source/vm/vm_asm_offsets.inc"
         DEPENDS "${SINTER_OFFSETS_INC}"
         COMMENT "Syncing vm_asm_offsets.inc into source tree")
-    if(APPLE)
-        # clang's integrated assembler mishandles $N immediates inside .macro bodies
-        set(SINTER_ASM_COMPILE_FLAGS "-fno-integrated-as")
+    if(SINTER_HOST_ARCH STREQUAL "x86-64")
+        set(SINTER_ASM_KERNEL "${CMAKE_CURRENT_SOURCE_DIR}/source/vm/vm_asm_x86-64.S")
+        if(APPLE)
+            # clang's integrated assembler mishandles $N immediates inside .macro bodies
+            set(SINTER_ASM_COMPILE_FLAGS "-fno-integrated-as")
+        else()
+            set(SINTER_ASM_COMPILE_FLAGS "")
+        endif()
     else()
+        # arm64: the kernel needs no apple assembler workaround
+        set(SINTER_ASM_KERNEL "${CMAKE_CURRENT_SOURCE_DIR}/source/vm/vm_asm_arm64.S")
         set(SINTER_ASM_COMPILE_FLAGS "")
     endif()
-    list(APPEND SINTER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/source/vm/vm_asm_x86-64.S")
-    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/source/vm/vm_asm_x86-64.S"
+    list(APPEND SINTER_SOURCES "${SINTER_ASM_KERNEL}")
+    set_source_files_properties("${SINTER_ASM_KERNEL}"
                                 PROPERTIES LANGUAGE ASM
                                 COMPILE_OPTIONS "${SINTER_ASM_COMPILE_FLAGS}")
-    message(STATUS "VM dispatcher: ASM x86-64 VM")
+    message(STATUS "VM dispatcher: ASM ${SINTER_HOST_ARCH} VM")
 else()
-    message(STATUS "VM dispatcher: C VM (ASM x86-64 VM unavailable)")
+    message(STATUS "VM dispatcher: C VM (ASM VM unavailable for ${SINTER_HOST_ARCH})")
 endif()
 
 # jit sources are only compiled when the backend is available

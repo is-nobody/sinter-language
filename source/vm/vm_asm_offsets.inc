@@ -7,7 +7,7 @@
     .equ VM_chunk, 33368
     .equ VM_code, 33376
     .equ VM_running, 33388
-    .equ VM_iterator_top, 91128
+    .equ VM_iterator_top, 91176
     .equ VM_iterator_depth, 33408
     .equ VM_current_task, 90864
     .equ VM_globals, 56
@@ -30,15 +30,15 @@
     .equ VM_MAX_CALL_FRAMES, 1024
     .equ VM_builtin_async, 33396
     .equ VM_jit, 90824
-    .equ VM_const_value_cache, 91064
-    .equ VM_const_str_cache, 91072
-    .equ VM_const_cache_count, 91080
-    .equ VM_const_cache_chunk, 91088
-    .equ VM_builtin_cache, 91096
-    .equ VM_builtin_cache_cap, 91104
-    .equ VM_builtin_cache_chunk, 91112
-    .equ VM_jit_loop_bitmap, 91120
-    .equ VM_asm_for_flags, 91136
+    .equ VM_const_value_cache, 91112
+    .equ VM_const_str_cache, 91120
+    .equ VM_const_cache_count, 91128
+    .equ VM_const_cache_chunk, 91136
+    .equ VM_builtin_cache, 91144
+    .equ VM_builtin_cache_cap, 91152
+    .equ VM_builtin_cache_chunk, 91160
+    .equ VM_jit_loop_bitmap, 91168
+    .equ VM_asm_for_flags, 91184
     .equ CHUNK_code, 0
     .equ CHUNK_constants, 16
     .equ CHUNK_functions, 48

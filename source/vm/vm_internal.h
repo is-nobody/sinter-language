@@ -31,10 +31,21 @@ extern __thread VM* sinter_tls_cycle_vm;
 
 // two mutually exclusive interpreters selected at build time
 #if !defined(SINTER_ASM_VM)
-#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_WIN32)
+#if ((defined(__x86_64__) || defined(_M_X64)) || \
+     (defined(__aarch64__) || defined(_M_ARM64))) && !defined(_WIN32)
 #define SINTER_ASM_VM 1
 #else
-#define SINTER_ASM_VM 0           // non-x86-64 / win64 without shims
+#define SINTER_ASM_VM 0           // no asm kernel for this target
+#endif
+#endif
+
+// which pure-asm kernel is linked in: x86-64 (vm_asm_x86-64.S) or
+// arm64 (vm_asm_arm64.S); both never coexist in one binary
+#if SINTER_ASM_VM
+#if defined(__x86_64__) || defined(_M_X64)
+#define SINTER_ASM_VM_X86_64 1
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#define SINTER_ASM_VM_ARM64 1
 #endif
 #endif
 
@@ -111,6 +122,14 @@ bool vm_asm_jit_call_0(VM* vm, int func_idx, int dest_reg);
 bool vm_asm_jit_call_1(VM* vm, int func_idx, int dest_reg, Value arg);
 bool vm_asm_jit_call_2(VM* vm, int func_idx, int dest_reg, Value a1, Value a2);
 bool vm_asm_jit_call_many(VM* vm, int func_idx, int dest_reg, int arg_count);
+#endif
+
+#if SINTER_ASM_VM_ARM64
+// arm64 asm kernel entry (vm_asm_arm64.S): consumes a run of math
+// instructions starting at ip (which must be OP_ADD..OP_DEC) and returns
+// the ip it parked at — the first non-arithmetic instruction. the c loop's
+// arithmetic dispatch slots call this through VM_ASM_BURST_LABEL (vm.c)
+Instruction* vm_asm_arm64_run(VM* vm, Instruction* ip);
 #endif
 
 #if SINTER_JIT_ENABLED && SINTER_ASM_VM
